@@ -1,0 +1,41 @@
+# Build output
+target/
+!.mvn/wrapper/maven-wrapper.jar
+!**/src/main/**/target/
+!**/src/test/**/target/
+
+# IntelliJ
+.idea/
+*.iws
+*.iml
+*.ipr
+out/
+docs/
+
+# VS Code / Eclipse
+.vscode/
+.classpath
+.project
+.settings/
+.factorypath
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# H2 database files
+*.mv.db
+*.trace.db
+data/
+
+# Secrets
+.env
+*.env
+application-local.properties
+
+# Claude Code personal settings
+.claude/settings.local.json
