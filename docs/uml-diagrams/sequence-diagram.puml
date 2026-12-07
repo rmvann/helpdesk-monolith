@@ -1,0 +1,136 @@
+@startuml sequence-diagram
+title Help Desk Ticketing System — Sequence Diagram\nUC-4 Comment on a Ticket (POST /tickets/{id}/comments)
+
+autonumber
+skinparam sequenceMessageAlign center
+skinparam responseMessageBelowArrow true
+skinparam ParticipantPadding 10
+skinparam BoxPadding 8
+
+actor "User\n(Customer or Agent)" as User
+participant "Browser" as Browser
+
+box "Presentation" #EEF4FF
+  participant ":TicketController" as Controller
+  participant ":ActingUserSession" as Session
+end box
+
+box "Service" #EEFFEE
+  participant ":CommentService" as CommentService
+  participant ":TicketService" as TicketService
+  participant ":TicketAccessPolicy" as Policy
+  participant "cmd:AddCommentCommand" as Command
+  participant ":CommandHistory" as History
+  participant ":NotificationObserver" as Observer
+  participant ":NotificationService" as NotificationService
+end box
+
+box "Domain" #FFF8E8
+  participant "ticket:Ticket" as Ticket
+  participant "state:TicketState" as State
+end box
+
+box "Data Access" #F4F4F4
+  participant ":TicketRepository" as TicketRepo
+  participant ":CommentRepository" as CommentRepo
+  participant ":NotificationRepository" as NotificationRepo
+end box
+
+database "H2" as DB
+
+User -> Browser : types comment, clicks "Add comment"
+Browser -> Controller : POST /tickets/{id}/comments (text)
+activate Controller
+
+Controller -> Session : require(session)
+activate Session
+Session --> Controller : actingUser
+deactivate Session
+
+alt form is invalid (blank text)
+  Controller --> Browser : redirect /tickets/{id}\nflash "Comment cannot be empty."
+else form is valid
+  Controller -> CommentService : addComment(id, actingUser, text)
+  activate CommentService
+
+  CommentService -> TicketService : getTicketForUser(id, actingUser)
+  activate TicketService
+  TicketService -> TicketRepo : findById(id)
+  TicketRepo -> DB : SELECT ticket
+  TicketRepo --> TicketService : Optional<Ticket>
+  TicketService -> Policy : requireViewable(actingUser, ticket)
+  note right of Policy : throws NotFoundException\nif the user may not see it
+  TicketService --> CommentService : ticket
+  deactivate TicketService
+
+  opt author is an agent
+    CommentService -> Policy : requireWorkable(actingUser, ticket)
+    note right of Policy : throws BusinessRuleException\n"This ticket is not in your queue."
+  end
+
+  == Command pattern: execute ==
+  CommentService -> Command ** : new AddCommentCommand(author, text, now)
+  CommentService -> Command : execute(ticket)
+  activate Command
+  Command -> Ticket : getStatus(), getAssignedAgent()
+  note right of Command : remembers previousStatus\nand previousAgent for undo
+
+  == State pattern: status-dependent rules ==
+  alt author is an agent
+    Command -> Ticket : agentCommented(agent)
+    activate Ticket
+    Ticket -> State : onAgentComment(ticket, agent)
+    activate State
+    opt ticket has no assigned agent (claim)
+      State -> Ticket : assignTo(agent)
+    end
+    State -> Ticket : changeStatus(AWAITING_CUSTOMER)
+    deactivate State
+    deactivate Ticket
+  else author is the customer
+    Command -> Ticket : customerCommented()
+    activate Ticket
+    Ticket -> State : onCustomerComment(ticket)
+    activate State
+    State -> Ticket : changeStatus(AWAITING_AGENT)
+    deactivate State
+    deactivate Ticket
+  end
+  note over State : ClosedState throws\nBusinessRuleException("Ticket is closed.")
+
+  Command --> CommentService : comment (new Comment)
+  deactivate Command
+
+  CommentService -> TicketRepo : save(ticket)
+  TicketRepo -> DB : UPDATE ticket
+  CommentService -> CommentRepo : save(comment)
+  CommentRepo -> DB : INSERT comment
+  CommentService -> History : push(ticketId, cmd)
+
+  == Observer pattern: notify the other side ==
+  loop for each CommentObserver
+    CommentService -> Observer : onCommentAdded(comment)
+    activate Observer
+    alt author is an agent
+      Observer -> NotificationService : notify(ticket.customer, ticket, message)
+    else author is the customer and ticket has an assigned agent
+      Observer -> NotificationService : notify(ticket.assignedAgent, ticket, message)
+    end
+    NotificationService -> NotificationRepo : save(new Notification)
+    NotificationRepo -> DB : INSERT notification
+    NotificationService --> Observer : notification
+    deactivate Observer
+  end
+
+  CommentService --> Controller : comment
+  deactivate CommentService
+  Controller --> Browser : redirect /tickets/{id}
+end
+deactivate Controller
+
+Browser -> Controller : GET /tickets/{id}
+note right of Browser : Thymeleaf renders ticket-detail\nwith the new comment, status\nand the Undo button (agents, 1 min)
+Controller --> Browser : ticket-detail.html
+Browser --> User : updated ticket page
+
+@enduml

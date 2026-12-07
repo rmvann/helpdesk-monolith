@@ -1,0 +1,492 @@
+@startuml class-diagram
+title Help Desk Ticketing System — Class Diagram
+
+skinparam packageStyle folder
+skinparam classAttributeIconSize 0
+skinparam nodesep 30
+skinparam ranksep 50
+hide empty members
+
+' =====================================================================
+' Presentation layer
+' =====================================================================
+package "web" <<Presentation>> {
+
+  class HomeController <<Controller>> {
+    + home(activeSort, sort, allSort, session, model) : String
+  }
+
+  class TicketController <<Controller>> {
+    + newTicketForm(session, model) : String
+    + createTicket(form : NewTicketForm, ...) : String
+    + viewTicket(id : Long, ...) : String
+    + addComment(id : Long, form : CommentForm, ...) : String
+    + undoComment(id : Long, ...) : String
+    + unassign(id : Long, ...) : String
+    + changeCategory(id : Long, form : CategoryForm, ...) : String
+    + escalate(id : Long, ...) : String
+    + close(id : Long, ...) : String
+    + cancel(id : Long, ...) : String
+  }
+
+  class NotificationController <<Controller>> {
+    + open(id : Long, session) : String
+  }
+
+  class ActingUserController <<Controller>> {
+    + selectUser(userId : Long, session) : String
+  }
+
+  class ActingUserSession <<Component>> {
+    + current(session) : Optional<User>
+    + require(session) : User
+    + select(session, userId : Long) : void
+  }
+
+  class GlobalModelAdvice <<ControllerAdvice>> {
+    + addHeaderData(model, session) : void
+  }
+
+  class WebExceptionHandler <<ControllerAdvice>> {
+    + businessRule(e : BusinessRuleException, ...) : String
+    + notFound(e : NotFoundException, model) : String
+    + noActingUser() : String
+  }
+
+  class NoActingUserException
+
+  package "form" {
+    class NewTicketForm <<record>> {
+      title : String
+      category : Category
+      description : String
+    }
+    class CommentForm <<record>> {
+      text : String
+    }
+    class CategoryForm <<record>> {
+      category : Category
+    }
+  }
+}
+
+' =====================================================================
+' Service layer
+' =====================================================================
+package "service" <<Service>> {
+
+  class TicketService <<Service>> {
+    + createTicket(customer : User, title : String, category : Category, description : String) : Ticket
+    + getTicketForUser(ticketId : Long, user : User) : Ticket
+    + activeTicketsForCustomer(customer : User) : List<Ticket>
+    + activeTicketsForAgent(agent : User, sortKey : String) : List<Ticket>
+    + assignedTicketsForAgent(agent : User, sortKey : String) : List<Ticket>
+    + allTicketsForManager(manager : User, sortKey : String) : List<Ticket>
+    + sortOptionsFor(agent : User, list : TicketListType) : List<TicketSortStrategy>
+    + selectedSortKey(sortKey : String, agent : User, list : TicketListType) : String
+    + actionsFor(ticket : Ticket, user : User) : TicketActions
+    + unassign(ticketId : Long, agent : User) : Ticket
+    + changeCategory(ticketId : Long, agent : User, category : Category) : Ticket
+    + escalate(ticketId : Long, agent : User) : Ticket
+    + close(ticketId : Long, agent : User) : Ticket
+    + cancel(ticketId : Long, customer : User) : Ticket
+  }
+
+  class CommentService <<Service>> {
+    + commentsFor(ticket : Ticket) : List<Comment>
+    + addComment(ticketId : Long, author : User, text : String) : Comment
+    + canUndo(ticket : Ticket, user : User) : boolean
+    + undoLastComment(ticketId : Long, agent : User) : Ticket
+  }
+
+  class NotificationService <<Service>> {
+    + notify(recipient : User, ticket : Ticket, message : String) : Notification
+    + notificationsFor(user : User) : List<Notification>
+    + unreadCount(user : User) : long
+    + openNotification(notificationId : Long, user : User) : Long
+  }
+
+  class UserService <<Service>> {
+    + findAll() : List<User>
+    + getById(id : Long) : User
+  }
+
+  class TicketAccessPolicy <<Component>> {
+    + {static} UNDO_WINDOW : Duration = 1 min
+    + canView(user, ticket) : boolean
+    + canWorkOn(user, ticket) : boolean
+    + canComment(user, ticket) : boolean
+    + canCancel(user, ticket) : boolean
+    + canClose(user, ticket) : boolean
+    + canUnassign(user, ticket) : boolean
+    + canEscalate(user, ticket) : boolean
+    + canChangeCategory(user, ticket) : boolean
+    + canUndo(user, ticket, lastCommandComment, latestComment) : boolean
+    + requireViewable(user, ticket) : void
+    + requireCustomer(user) : void
+    + requireAgent(user) : void
+    + requireManager(user) : void
+    + requireRecategorizer(user) : void
+    + requireWorkable(user, ticket) : void
+    + requireAssigned(user, ticket) : void
+  }
+
+  class TicketFactory <<Component>> {
+    + create(customer, title, category, description) : Ticket
+    + createAt(customer, title, category, description, createdAt) : Ticket
+  }
+  note bottom of TicketFactory
+    <<Factory>>
+    New tickets start as
+    AWAITING_AGENT at TIER1.
+  end note
+
+  class TicketActions <<record>> {
+    canComment : boolean
+    canCancel : boolean
+    canClose : boolean
+    canUnassign : boolean
+    canEscalate : boolean
+    canChangeCategory : boolean
+  }
+
+  class NotFoundException
+
+  ' ---------- Command ----------
+  package "command" {
+    interface CommentCommand <<Command>> {
+      + execute(ticket : Ticket) : Comment
+      + undo(ticket : Ticket) : void
+      + comment() : Comment
+    }
+
+    class AddCommentCommand {
+      - author : User
+      - text : String
+      - createdAt : LocalDateTime
+      - previousStatus : TicketStatus
+      - previousAgent : User
+      - comment : Comment
+      + execute(ticket : Ticket) : Comment
+      + undo(ticket : Ticket) : void
+      + comment() : Comment
+      + claimedTicket() : boolean
+    }
+
+    class CommandHistory <<Component>> {
+      - byTicket : Map<Long, Deque<CommentCommand>>
+      + push(ticketId : Long, command : CommentCommand) : void
+      + peek(ticketId : Long) : Optional<CommentCommand>
+      + pop(ticketId : Long) : void
+      + clear() : void
+    }
+  }
+
+  ' ---------- Chain of Responsibility ----------
+  package "escalation" {
+    abstract class EscalationHandler <<Chain of Responsibility>> {
+      - next : EscalationHandler
+      + linkWith(next : EscalationHandler) : EscalationHandler
+      + escalate(ticket : Ticket) : void
+      # {abstract} handles(ticket : Ticket) : boolean
+      # {abstract} doEscalate(ticket : Ticket) : void
+    }
+    class Tier1EscalationHandler
+    class Tier2EscalationHandler
+    class ManagerEscalationHandler
+    class EscalationChainConfig <<Configuration>> {
+      + escalationChain() : EscalationHandler
+    }
+  }
+
+  ' ---------- Observer ----------
+  package "notification" {
+    interface CommentObserver <<Observer>> {
+      + onCommentAdded(comment : Comment) : void
+    }
+    class NotificationObserver <<Component>> {
+      + onCommentAdded(comment : Comment) : void
+    }
+  }
+
+  ' ---------- Strategy ----------
+  package "sorting" {
+    interface TicketSortStrategy <<Strategy>> {
+      + key() : String
+      + label() : String
+      + apply(tickets : List<Ticket>) : List<Ticket>
+      + appliesTo(list : TicketListType) : boolean
+    }
+    class OldestFirstSort
+    class NewestFirstSort
+    class AwaitingAgentFirstSort {
+      + appliesTo(list : TicketListType) : boolean
+    }
+    class TicketSorter <<Component>> {
+      - strategies : List<TicketSortStrategy>
+      - defaultKey : String
+      + strategiesFor(list : TicketListType) : List<TicketSortStrategy>
+      + resolve(key : String, list : TicketListType) : TicketSortStrategy
+      + sort(tickets, key, list) : List<Ticket>
+    }
+    enum TicketListType {
+      ACTIVE
+      ASSIGNED
+      ALL
+    }
+  }
+}
+
+' =====================================================================
+' Data access layer
+' =====================================================================
+package "repository" <<Data Access>> {
+  interface "JpaRepository<T, ID>" as JpaRepository
+
+  interface TicketRepository <<Repository>> {
+    + findByCustomerAndStatusNotOrderByCreatedAtDesc(customer, status) : List<Ticket>
+    + findByLevelAndAssignedAgentIsNullAndStatusNotOrderByCreatedAtAsc(level, status) : List<Ticket>
+    + findByLevelAndDepartmentAndAssignedAgentIsNullAndStatusNotOrderByCreatedAtAsc(level, department, status) : List<Ticket>
+    + findByAssignedAgentAndStatusNot(agent, status) : List<Ticket>
+    + findAllByOrderByCreatedAtAsc() : List<Ticket>
+  }
+  interface CommentRepository <<Repository>> {
+    + findByTicketOrderByCreatedAtAscIdAsc(ticket) : List<Comment>
+    + findFirstByTicketOrderByCreatedAtDescIdDesc(ticket) : Optional<Comment>
+  }
+  interface NotificationRepository <<Repository>> {
+    + findByRecipientOrderByCreatedAtDescIdDesc(recipient) : List<Notification>
+    + countByRecipientAndReadFalse(recipient) : long
+  }
+  interface UserRepository <<Repository>> {
+    + findAllByOrderByIdAsc() : List<User>
+    + findByName(name : String) : Optional<User>
+  }
+}
+
+' =====================================================================
+' Domain model
+' =====================================================================
+package "domain" <<Domain>> {
+
+  class User <<Entity>> {
+    - id : Long
+    - name : String
+    - role : Role
+    - department : Department
+    + isAgent() : boolean
+    + isCustomer() : boolean
+    + isManager() : boolean
+    + getDisplayName() : String
+    + sameAs(other : User) : boolean
+  }
+
+  class Ticket <<Entity>> {
+    - id : Long
+    - title : String
+    - description : String
+    - category : Category
+    - status : TicketStatus
+    - level : SupportLevel
+    - department : Department
+    - createdAt : LocalDateTime
+    + isOpen() : boolean
+    + agentCommented(agent : User) : void
+    + customerCommented() : void
+    + close() : void
+    + cancel() : void
+    + escalate(newLevel : SupportLevel, newDepartment : Department) : void
+    + changeCategory(newCategory : Category) : void
+    + unassign() : void
+    + changeStatus(newStatus : TicketStatus) : void
+    + assignTo(agent : User) : void
+    + removeAgent() : void
+    + moveTo(newLevel : SupportLevel, newDepartment : Department) : void
+    + restore(previousStatus : TicketStatus, previousAgent : User) : void
+    + isAssignedTo(agent : User) : boolean
+  }
+
+  class Comment <<Entity>> {
+    - id : Long
+    - text : String
+    - createdAt : LocalDateTime
+  }
+
+  class Notification <<Entity>> {
+    - id : Long
+    - message : String
+    - read : boolean
+    - createdAt : LocalDateTime
+    + markRead() : void
+  }
+
+  enum Role {
+    CUSTOMER
+    TIER1
+    TIER2
+    MANAGER
+    + getSupportLevel() : SupportLevel
+    + isAgent() : boolean
+  }
+
+  enum SupportLevel {
+    TIER1
+    TIER2
+    MANAGER
+  }
+
+  enum Department {
+    ACCOUNT
+    BILLING
+    TECHNICAL
+  }
+
+  enum Category {
+    ACCOUNT
+    BILLING
+    TECHNICAL
+    + getDepartment() : Department
+  }
+
+  enum TicketStatus {
+    AWAITING_AGENT
+    AWAITING_CUSTOMER
+    CLOSED
+    + state() : TicketState
+  }
+
+  class BusinessRuleException
+
+  ' ---------- State + Singleton ----------
+  package "state" {
+    interface TicketState <<State>> {
+      + status() : TicketStatus
+      + isOpen() : boolean
+      + onAgentComment(ticket : Ticket, agent : User) : void
+      + onCustomerComment(ticket : Ticket) : void
+      + close(ticket : Ticket) : void
+      + cancel(ticket : Ticket) : void
+      + escalate(ticket : Ticket, newLevel : SupportLevel, newDepartment : Department) : void
+      + changeCategory(ticket : Ticket, newCategory : Category) : void
+      + unassign(ticket : Ticket) : void
+    }
+
+    abstract class OpenTicketState {
+      ' shared rules of the two open states
+    }
+
+    class AwaitingAgentState <<Singleton>> {
+      + {static} INSTANCE : AwaitingAgentState
+      - AwaitingAgentState()
+    }
+    class AwaitingCustomerState <<Singleton>> {
+      + {static} INSTANCE : AwaitingCustomerState
+      - AwaitingCustomerState()
+    }
+    class ClosedState <<Singleton>> {
+      + {static} INSTANCE : ClosedState
+      - ClosedState()
+    }
+  }
+}
+
+' =====================================================================
+' Relationships
+' =====================================================================
+
+' ---- Presentation -> Service ----
+HomeController --> TicketService
+HomeController --> ActingUserSession
+TicketController --> TicketService
+TicketController --> CommentService
+TicketController --> ActingUserSession
+TicketController ..> NewTicketForm : <<uses>>
+TicketController ..> CommentForm : <<uses>>
+TicketController ..> CategoryForm : <<uses>>
+NotificationController --> NotificationService
+NotificationController --> ActingUserSession
+ActingUserController --> ActingUserSession
+ActingUserSession --> UserService
+ActingUserSession ..> NoActingUserException : <<throws>>
+GlobalModelAdvice --> UserService
+GlobalModelAdvice --> NotificationService
+GlobalModelAdvice --> ActingUserSession
+
+' ---- Service internals ----
+TicketService --> TicketRepository
+TicketService --> TicketFactory
+TicketService --> "escalationChain" EscalationHandler
+TicketService --> TicketSorter
+TicketService --> TicketAccessPolicy
+TicketService ..> TicketActions : <<creates>>
+TicketService ..> NotFoundException : <<throws>>
+
+CommentService --> TicketService
+CommentService --> TicketRepository
+CommentService --> CommentRepository
+CommentService --> CommandHistory
+CommentService --> TicketAccessPolicy
+CommentService --> "observers *" CommentObserver
+CommentService ..> AddCommentCommand : <<creates>>
+
+NotificationService --> NotificationRepository
+UserService --> UserRepository
+
+TicketFactory ..> Ticket : <<creates>>
+
+' ---- Command ----
+CommentCommand <|.. AddCommentCommand
+CommandHistory o-- "*" CommentCommand
+AddCommentCommand --> "0..1" Comment : comment
+
+' ---- Chain of Responsibility ----
+EscalationHandler <|-- Tier1EscalationHandler
+EscalationHandler <|-- Tier2EscalationHandler
+EscalationHandler <|-- ManagerEscalationHandler
+EscalationHandler --> "0..1 next" EscalationHandler
+EscalationChainConfig ..> EscalationHandler : <<builds>>
+
+' ---- Observer ----
+CommentObserver <|.. NotificationObserver
+NotificationObserver --> NotificationService
+
+' ---- Strategy ----
+TicketSortStrategy <|.. OldestFirstSort
+TicketSortStrategy <|.. NewestFirstSort
+TicketSortStrategy <|.. AwaitingAgentFirstSort
+TicketSorter o-- "*" TicketSortStrategy
+TicketSortStrategy ..> TicketListType
+
+' ---- Repositories ----
+JpaRepository <|-- TicketRepository
+JpaRepository <|-- CommentRepository
+JpaRepository <|-- NotificationRepository
+JpaRepository <|-- UserRepository
+
+' ---- Domain associations (match docs/04-architecture.md) ----
+Ticket "*" --> "1" User : customer
+Ticket "*" --> "0..1" User : assignedAgent
+Comment "*" --> "1" Ticket : ticket
+Comment "*" --> "1" User : author
+Notification "*" --> "1" User : recipient
+Notification "*" --> "1" Ticket : ticket
+
+User --> Role
+User --> "0..1" Department
+Ticket --> Category
+Ticket --> TicketStatus
+Ticket --> SupportLevel
+Ticket --> "0..1" Department
+Role --> "0..1" SupportLevel
+Category --> Department
+
+' ---- State ----
+Ticket ..> TicketState : delegates to
+TicketStatus ..> TicketState : state()
+TicketState <|.. OpenTicketState
+TicketState <|.. ClosedState
+OpenTicketState <|-- AwaitingAgentState
+OpenTicketState <|-- AwaitingCustomerState
+ClosedState ..> BusinessRuleException : <<throws>>
+
+@enduml
