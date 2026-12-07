@@ -98,7 +98,7 @@ public class CommonSteps {
 
     @Then("the ticket appears in the Tier 1 active ticket list")
     public void theTicketAppearsInTheTier1ActiveTicketList() {
-        assertThat(ticketService.activeTicketsForAgent(support.user("Dan")))
+        assertThat(ticketService.activeTicketsForAgent(support.user("Dan"), null))
                 .extracting(Ticket::getId).contains(context.ticketId());
     }
 
@@ -108,7 +108,7 @@ public class CommonSteps {
         User specialist = userRepository.findAll().stream()
                 .filter(user -> user.getRole() == Role.TIER2 && user.getDepartment() == department)
                 .findFirst().orElseThrow();
-        assertThat(ticketService.activeTicketsForAgent(specialist))
+        assertThat(ticketService.activeTicketsForAgent(specialist, null))
                 .extracting(Ticket::getId).contains(context.ticketId());
     }
 

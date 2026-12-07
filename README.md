@@ -12,7 +12,7 @@ Customers submit tickets; support agents comment on, claim, escalate and close t
   - **Manager** handles critical tickets and can see every ticket.
 - **Claiming:** the first agent to comment on a ticket is assigned to it. Agents can unassign themselves, change the category, escalate, close, and undo their last comment within 1 minute.
 - **Notifications:** a bell icon shows unread notifications when the other side of a ticket comments.
-- **Sorting:** an agent's "My tickets" list can be sorted. The Manager also has a "Critical only" view.
+- **Sorting:** agents can sort their ticket lists (oldest first, newest first, or tickets awaiting their reply first).
 
 Ticket statuses are `AWAITING_AGENT`, `AWAITING_CUSTOMER` and `CLOSED`.
 

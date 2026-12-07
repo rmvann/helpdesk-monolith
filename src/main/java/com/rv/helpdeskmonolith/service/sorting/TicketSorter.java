@@ -1,7 +1,6 @@
 package com.rv.helpdeskmonolith.service.sorting;
 
 import com.rv.helpdeskmonolith.domain.Ticket;
-import com.rv.helpdeskmonolith.domain.User;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -21,23 +20,23 @@ public class TicketSorter {
         this.defaultKey = defaultKey;
     }
 
-    /** The strategies this user may choose from. */
-    public List<TicketSortStrategy> strategiesFor(User user) {
+    /** The strategies that can be chosen for the given list. */
+    public List<TicketSortStrategy> strategiesFor(TicketListType list) {
         return strategies.stream()
-                .filter(strategy -> !strategy.managerOnly() || user.isManager())
+                .filter(strategy -> strategy.appliesTo(list))
                 .toList();
     }
 
-    /** The strategy for the given key, or the default if the key is unknown or not allowed for this user. */
-    public TicketSortStrategy resolve(String key, User user) {
-        List<TicketSortStrategy> allowed = strategiesFor(user);
+    /** The strategy for the given key, or the default if the key is unknown or not allowed here. */
+    public TicketSortStrategy resolve(String key, TicketListType list) {
+        List<TicketSortStrategy> allowed = strategiesFor(list);
         return findByKey(allowed, key)
                 .or(() -> findByKey(allowed, defaultKey))
                 .orElse(allowed.getFirst());
     }
 
-    public List<Ticket> sort(List<Ticket> tickets, String key, User user) {
-        return resolve(key, user).apply(tickets);
+    public List<Ticket> sort(List<Ticket> tickets, String key, TicketListType list) {
+        return resolve(key, list).apply(tickets);
     }
 
     private static Optional<TicketSortStrategy> findByKey(List<TicketSortStrategy> list, String key) {

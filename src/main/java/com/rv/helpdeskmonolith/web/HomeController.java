@@ -2,6 +2,7 @@ package com.rv.helpdeskmonolith.web;
 
 import com.rv.helpdeskmonolith.domain.User;
 import com.rv.helpdeskmonolith.service.TicketService;
+import com.rv.helpdeskmonolith.service.sorting.TicketListType;
 import jakarta.servlet.http.HttpSession;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -23,7 +24,8 @@ public class HomeController {
     }
 
     @GetMapping("/")
-    public String home(@RequestParam(required = false) String sort,
+    public String home(@RequestParam(required = false) String activeSort,
+                       @RequestParam(required = false) String sort,
                        @RequestParam(required = false) String allSort,
                        HttpSession session, Model model) {
         Optional<User> currentUser = actingUserSession.current(session);
@@ -36,13 +38,16 @@ public class HomeController {
             return "customer-home";
         }
 
-        model.addAttribute("activeTickets", ticketService.activeTicketsForAgent(user));
+        model.addAttribute("activeTickets", ticketService.activeTicketsForAgent(user, activeSort));
         model.addAttribute("myTickets", ticketService.assignedTicketsForAgent(user, sort));
-        model.addAttribute("sortOptions", ticketService.sortOptionsFor(user));
-        model.addAttribute("selectedSort", ticketService.selectedSortKey(sort, user));
+        model.addAttribute("activeSortOptions", ticketService.sortOptionsFor(user, TicketListType.ACTIVE));
+        model.addAttribute("selectedActiveSort", ticketService.selectedSortKey(activeSort, user, TicketListType.ACTIVE));
+        model.addAttribute("sortOptions", ticketService.sortOptionsFor(user, TicketListType.ASSIGNED));
+        model.addAttribute("selectedSort", ticketService.selectedSortKey(sort, user, TicketListType.ASSIGNED));
         if (user.isManager()) {
             model.addAttribute("allTickets", ticketService.allTicketsForManager(user, allSort));
-            model.addAttribute("selectedAllSort", ticketService.selectedSortKey(allSort, user));
+            model.addAttribute("allSortOptions", ticketService.sortOptionsFor(user, TicketListType.ALL));
+            model.addAttribute("selectedAllSort", ticketService.selectedSortKey(allSort, user, TicketListType.ALL));
         }
         return "agent-home";
     }

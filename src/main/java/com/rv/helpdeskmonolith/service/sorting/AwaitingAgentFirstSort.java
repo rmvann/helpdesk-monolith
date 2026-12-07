@@ -31,4 +31,10 @@ public class AwaitingAgentFirstSort implements TicketSortStrategy {
                 .sorted(awaitingAgentFirst.thenComparing(Ticket::getCreatedAt))
                 .toList();
     }
+
+    /** Active tickets are unassigned, so "awaiting my reply" has no meaning there. */
+    @Override
+    public boolean appliesTo(TicketListType list) {
+        return list != TicketListType.ACTIVE;
+    }
 }

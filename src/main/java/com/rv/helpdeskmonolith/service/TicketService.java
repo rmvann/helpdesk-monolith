@@ -9,6 +9,7 @@ import com.rv.helpdeskmonolith.domain.TicketStatus;
 import com.rv.helpdeskmonolith.domain.User;
 import com.rv.helpdeskmonolith.repository.TicketRepository;
 import com.rv.helpdeskmonolith.service.escalation.EscalationHandler;
+import com.rv.helpdeskmonolith.service.sorting.TicketListType;
 import com.rv.helpdeskmonolith.service.sorting.TicketSortStrategy;
 import com.rv.helpdeskmonolith.service.sorting.TicketSorter;
 import org.springframework.stereotype.Service;
@@ -85,17 +86,23 @@ public class TicketService {
         return ticketRepository.findByCustomerAndStatusNotOrderByCreatedAtDesc(customer, TicketStatus.CLOSED);
     }
 
-    /** Unassigned open tickets at the agent's level (and, for Tier 2, the agent's department). */
+    /**
+     * Unassigned open tickets at the agent's level (and, for Tier 2, the agent's department),
+     * ordered by the chosen sorting rule.
+     */
     @Transactional(readOnly = true)
-    public List<Ticket> activeTicketsForAgent(User agent) {
+    public List<Ticket> activeTicketsForAgent(User agent, String sortKey) {
         requireAgent(agent);
         SupportLevel level = agent.getRole().getSupportLevel();
+        List<Ticket> tickets;
         if (agent.getRole() == Role.TIER2) {
-            return ticketRepository.findByLevelAndDepartmentAndAssignedAgentIsNullAndStatusNotOrderByCreatedAtAsc(
+            tickets = ticketRepository.findByLevelAndDepartmentAndAssignedAgentIsNullAndStatusNotOrderByCreatedAtAsc(
                     level, agent.getDepartment(), TicketStatus.CLOSED);
+        } else {
+            tickets = ticketRepository.findByLevelAndAssignedAgentIsNullAndStatusNotOrderByCreatedAtAsc(
+                    level, TicketStatus.CLOSED);
         }
-        return ticketRepository.findByLevelAndAssignedAgentIsNullAndStatusNotOrderByCreatedAtAsc(
-                level, TicketStatus.CLOSED);
+        return ticketSorter.sort(tickets, sortKey, TicketListType.ACTIVE);
     }
 
     /** Open tickets assigned to the agent, ordered by the chosen sorting rule. */
@@ -103,27 +110,28 @@ public class TicketService {
     public List<Ticket> assignedTicketsForAgent(User agent, String sortKey) {
         requireAgent(agent);
         List<Ticket> tickets = ticketRepository.findByAssignedAgentAndStatusNot(agent, TicketStatus.CLOSED);
-        return ticketSorter.sort(tickets, sortKey, agent);
+        return ticketSorter.sort(tickets, sortKey, TicketListType.ASSIGNED);
     }
 
-    /** Every ticket in the system, for the Manager, ordered (or filtered) by the chosen rule. */
+    /** Every ticket in the system, for the Manager, ordered by the chosen sorting rule. */
     @Transactional(readOnly = true)
     public List<Ticket> allTicketsForManager(User manager, String sortKey) {
         if (!manager.isManager()) {
             throw new BusinessRuleException("Only the manager can see every ticket.");
         }
-        return ticketSorter.sort(ticketRepository.findAllByOrderByCreatedAtAsc(), sortKey, manager);
+        return ticketSorter.sort(ticketRepository.findAllByOrderByCreatedAtAsc(), sortKey, TicketListType.ALL);
     }
 
-    public List<TicketSortStrategy> sortOptionsFor(User agent) {
+    /** The sorting rules the agent may choose from for one of their lists. */
+    public List<TicketSortStrategy> sortOptionsFor(User agent, TicketListType list) {
         requireAgent(agent);
-        return ticketSorter.strategiesFor(agent);
+        return ticketSorter.strategiesFor(list);
     }
 
-    /** The key of the sort that will actually be used (unknown keys fall back to the default). */
-    public String selectedSortKey(String sortKey, User agent) {
+    /** The key of the sort that will actually be used (unknown or unavailable keys fall back to the default). */
+    public String selectedSortKey(String sortKey, User agent, TicketListType list) {
         requireAgent(agent);
-        return ticketSorter.resolve(sortKey, agent).key();
+        return ticketSorter.resolve(sortKey, list).key();
     }
 
     /** Which buttons the user may use on this ticket's page. */

@@ -11,9 +11,9 @@ import com.rv.helpdeskmonolith.domain.User;
 import com.rv.helpdeskmonolith.repository.TicketRepository;
 import com.rv.helpdeskmonolith.service.escalation.EscalationChainConfig;
 import com.rv.helpdeskmonolith.service.sorting.AwaitingAgentFirstSort;
-import com.rv.helpdeskmonolith.service.sorting.CriticalOnlySort;
 import com.rv.helpdeskmonolith.service.sorting.NewestFirstSort;
 import com.rv.helpdeskmonolith.service.sorting.OldestFirstSort;
+import com.rv.helpdeskmonolith.service.sorting.TicketListType;
 import com.rv.helpdeskmonolith.service.sorting.TicketSortStrategy;
 import com.rv.helpdeskmonolith.service.sorting.TicketSorter;
 import org.junit.jupiter.api.BeforeEach;
@@ -56,7 +56,7 @@ class TicketServiceTest {
     void setUp() {
         Clock clock = Clock.fixed(TestData.NOW.atZone(ZoneId.systemDefault()).toInstant(), ZoneId.systemDefault());
         TicketSorter sorter = new TicketSorter(List.of(new OldestFirstSort(), new NewestFirstSort(),
-                new AwaitingAgentFirstSort(), new CriticalOnlySort()), "oldest");
+                new AwaitingAgentFirstSort()), "oldest");
         ticketService = new TicketService(ticketRepository, new TicketFactory(clock),
                 new EscalationChainConfig().escalationChain(), sorter);
         lenient().when(ticketRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
@@ -169,7 +169,7 @@ class TicketServiceTest {
             when(ticketRepository.findByLevelAndAssignedAgentIsNullAndStatusNotOrderByCreatedAtAsc(
                     SupportLevel.TIER1, TicketStatus.CLOSED)).thenReturn(List.of(ticket));
 
-            assertThat(ticketService.activeTicketsForAgent(dan)).containsExactly(ticket);
+            assertThat(ticketService.activeTicketsForAgent(dan, null)).containsExactly(ticket);
         }
 
         @Test
@@ -178,12 +178,25 @@ class TicketServiceTest {
             when(ticketRepository.findByLevelAndDepartmentAndAssignedAgentIsNullAndStatusNotOrderByCreatedAtAsc(
                     SupportLevel.TIER2, Department.BILLING, TicketStatus.CLOSED)).thenReturn(List.of(ticket));
 
-            assertThat(ticketService.activeTicketsForAgent(frank)).containsExactly(ticket);
+            assertThat(ticketService.activeTicketsForAgent(frank, null)).containsExactly(ticket);
+        }
+
+        @Test
+        void activeListIsSortedByChosenRule() {
+            Ticket older = TestData.ticket(alice, Category.ACCOUNT, TestData.NOW.minusDays(1));
+            Ticket newer = TestData.ticket(alice, Category.ACCOUNT, TestData.NOW);
+            when(ticketRepository.findByLevelAndAssignedAgentIsNullAndStatusNotOrderByCreatedAtAsc(
+                    SupportLevel.TIER1, TicketStatus.CLOSED)).thenReturn(List.of(older, newer));
+
+            assertThat(ticketService.activeTicketsForAgent(dan, "newest")).containsExactly(newer, older);
+            assertThat(ticketService.activeTicketsForAgent(dan, "unknown")).containsExactly(older, newer);
+            // "Awaiting my reply first" isn't offered for the active list, so the default is used
+            assertThat(ticketService.activeTicketsForAgent(dan, "awaiting-agent")).containsExactly(older, newer);
         }
 
         @Test
         void customerCannotUseAgentList() {
-            assertThatThrownBy(() -> ticketService.activeTicketsForAgent(alice))
+            assertThatThrownBy(() -> ticketService.activeTicketsForAgent(alice, "oldest"))
                     .isInstanceOf(BusinessRuleException.class);
         }
 
@@ -205,13 +218,13 @@ class TicketServiceTest {
         }
 
         @Test
-        void managerSeesAllTicketsAndCanFilterCritical() {
-            Ticket tier1 = TestData.ticket(alice, Category.ACCOUNT);
-            Ticket critical = TestData.ticketAt(alice, Category.ACCOUNT, SupportLevel.MANAGER, Department.ACCOUNT);
-            when(ticketRepository.findAllByOrderByCreatedAtAsc()).thenReturn(List.of(tier1, critical));
+        void managerSeesAllTicketsSorted() {
+            Ticket older = TestData.ticket(alice, Category.ACCOUNT, TestData.NOW.minusDays(1));
+            Ticket newer = TestData.ticketAt(alice, Category.ACCOUNT, SupportLevel.MANAGER, Department.ACCOUNT);
+            when(ticketRepository.findAllByOrderByCreatedAtAsc()).thenReturn(List.of(older, newer));
 
-            assertThat(ticketService.allTicketsForManager(maria, "oldest")).containsExactlyInAnyOrder(tier1, critical);
-            assertThat(ticketService.allTicketsForManager(maria, "critical")).containsExactly(critical);
+            assertThat(ticketService.allTicketsForManager(maria, "oldest")).containsExactly(older, newer);
+            assertThat(ticketService.allTicketsForManager(maria, "newest")).containsExactly(newer, older);
         }
 
         @Test
@@ -221,19 +234,33 @@ class TicketServiceTest {
         }
 
         @Test
-        void sortOptionsDependOnRole() {
-            assertThat(ticketService.sortOptionsFor(dan)).extracting(TicketSortStrategy::key)
-                    .doesNotContain("critical");
-            assertThat(ticketService.sortOptionsFor(maria)).extracting(TicketSortStrategy::key)
-                    .contains("critical");
-            assertThatThrownBy(() -> ticketService.sortOptionsFor(alice)).isInstanceOf(BusinessRuleException.class);
+        void sortOptionsDependOnRoleAndList() {
+            assertThat(ticketService.sortOptionsFor(dan, TicketListType.ASSIGNED)).extracting(TicketSortStrategy::key)
+                    .containsExactly("oldest", "newest", "awaiting-agent");
+            assertThat(ticketService.sortOptionsFor(dan, TicketListType.ACTIVE)).extracting(TicketSortStrategy::key)
+                    .containsExactly("oldest", "newest");
+            assertThat(ticketService.sortOptionsFor(maria, TicketListType.ALL)).extracting(TicketSortStrategy::key)
+                    .containsExactly("oldest", "newest", "awaiting-agent");
         }
 
         @Test
-        void selectedSortKeyFallsBackToDefault() {
-            assertThat(ticketService.selectedSortKey("newest", dan)).isEqualTo("newest");
-            assertThat(ticketService.selectedSortKey("critical", dan)).isEqualTo("oldest");
-            assertThatThrownBy(() -> ticketService.selectedSortKey("oldest", alice))
+        void customerHasNoSortOptions() {
+            assertThatThrownBy(() -> ticketService.sortOptionsFor(alice, TicketListType.ASSIGNED))
+                    .isInstanceOf(BusinessRuleException.class);
+        }
+
+        @Test
+        void selectedSortKeyUsesAllowedKey() {
+            assertThat(ticketService.selectedSortKey("newest", dan, TicketListType.ACTIVE)).isEqualTo("newest");
+            assertThat(ticketService.selectedSortKey("awaiting-agent", dan, TicketListType.ASSIGNED))
+                    .isEqualTo("awaiting-agent");
+        }
+
+        @Test
+        void selectedSortKeyFallsBackToDefaultWhenNotAllowed() {
+            assertThat(ticketService.selectedSortKey("nonsense", dan, TicketListType.ASSIGNED)).isEqualTo("oldest");
+            assertThat(ticketService.selectedSortKey("awaiting-agent", dan, TicketListType.ACTIVE)).isEqualTo("oldest");
+            assertThatThrownBy(() -> ticketService.selectedSortKey("oldest", alice, TicketListType.ACTIVE))
                     .isInstanceOf(BusinessRuleException.class);
         }
     }

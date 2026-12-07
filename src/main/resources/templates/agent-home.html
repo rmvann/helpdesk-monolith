@@ -6,11 +6,25 @@
 <main>
     <div th:replace="~{fragments/layout :: flash}"></div>
 
+    <!-- Each sort form keeps the other lists' choices in hidden fields, so changing one list keeps the others. -->
+
     <section id="active-tickets">
-        <h2>Active tickets
-            <small class="muted" th:text="${currentUser.role.supportLevel.label}
-                + (${currentUser.department} != null ? ' · ' + ${currentUser.department.label} : '')">level</small>
-        </h2>
+        <div class="title-row">
+            <h2>Active tickets
+                <small class="muted" th:text="${currentUser.role.supportLevel.label}
+                    + (${currentUser.department} != null ? ' · ' + ${currentUser.department.label} : '')">level</small>
+            </h2>
+            <form method="get" th:action="@{/}" class="sort">
+                <label for="activeSort">Sort</label>
+                <select id="activeSort" name="activeSort" onchange="this.form.submit()">
+                    <option th:each="s : ${activeSortOptions}" th:value="${s.key()}" th:text="${s.label()}"
+                            th:selected="${s.key() == selectedActiveSort}">Sort</option>
+                </select>
+                <input type="hidden" name="sort" th:value="${selectedSort}">
+                <input type="hidden" name="allSort" th:if="${selectedAllSort}" th:value="${selectedAllSort}">
+                <noscript><button type="submit">Apply</button></noscript>
+            </form>
+        </div>
         <p class="muted">Unassigned tickets in your queue. Comment on one to claim it.</p>
         <div th:replace="~{fragments/layout :: ticketTable(${activeTickets}, 'No tickets are waiting in your queue.')}"></div>
     </section>
@@ -24,6 +38,7 @@
                     <option th:each="s : ${sortOptions}" th:value="${s.key()}" th:text="${s.label()}"
                             th:selected="${s.key() == selectedSort}">Sort</option>
                 </select>
+                <input type="hidden" name="activeSort" th:value="${selectedActiveSort}">
                 <input type="hidden" name="allSort" th:if="${selectedAllSort}" th:value="${selectedAllSort}">
                 <noscript><button type="submit">Apply</button></noscript>
             </form>
@@ -35,11 +50,12 @@
         <div class="title-row">
             <h2>All tickets</h2>
             <form method="get" th:action="@{/}" class="sort">
-                <label for="allSort">Show</label>
+                <label for="allSort">Sort</label>
                 <select id="allSort" name="allSort" onchange="this.form.submit()">
-                    <option th:each="s : ${sortOptions}" th:value="${s.key()}" th:text="${s.label()}"
+                    <option th:each="s : ${allSortOptions}" th:value="${s.key()}" th:text="${s.label()}"
                             th:selected="${s.key() == selectedAllSort}">Sort</option>
                 </select>
+                <input type="hidden" name="activeSort" th:value="${selectedActiveSort}">
                 <input type="hidden" name="sort" th:value="${selectedSort}">
                 <noscript><button type="submit">Apply</button></noscript>
             </form>

@@ -7,6 +7,13 @@ Feature: UC-3 View tickets
     When I act as the Tier 2 billing specialist
     Then my active ticket list contains only the "BILLING" ticket
 
+  Scenario: Agent sorts the active ticket list
+    Given a Tier 1 ticket titled "Older problem" created 10 minutes ago
+    And a Tier 1 ticket titled "Newer problem" created 1 minute ago
+    When I act as "Dan"
+    And I sort my active tickets by "newest"
+    Then my active tickets are in the order "Newer problem", "Older problem"
+
   Scenario: Tier 2 specialist keeps a ticket after changing its category
     Given a Tier 2 ticket in category "BILLING"
     When I act as the Tier 2 billing specialist
@@ -27,8 +34,8 @@ Feature: UC-3 View tickets
     And I open the ticket
     Then the ticket is not found
 
-  Scenario: Manager shows only critical tickets
+  Scenario: Manager sees every ticket
     Given a Tier 2 ticket in category "BILLING"
     And a ticket at the "MANAGER" level
-    When the manager lists all tickets using "critical"
-    Then the list contains only the "MANAGER" ticket
+    When the manager lists all tickets using "oldest"
+    Then the list contains the "BILLING" and "MANAGER" tickets

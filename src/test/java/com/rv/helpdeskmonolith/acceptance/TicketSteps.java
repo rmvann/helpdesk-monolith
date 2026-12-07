@@ -13,6 +13,8 @@ import io.cucumber.java.en.Given;
 import io.cucumber.java.en.Then;
 import io.cucumber.java.en.When;
 
+import java.time.Clock;
+import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -25,14 +27,16 @@ public class TicketSteps {
     private final TicketFactory ticketFactory;
     private final TicketRepository ticketRepository;
     private final TicketService ticketService;
+    private final Clock clock;
 
     public TicketSteps(ScenarioContext context, TestSupport support, TicketFactory ticketFactory,
-                       TicketRepository ticketRepository, TicketService ticketService) {
+                       TicketRepository ticketRepository, TicketService ticketService, Clock clock) {
         this.context = context;
         this.support = support;
         this.ticketFactory = ticketFactory;
         this.ticketRepository = ticketRepository;
         this.ticketService = ticketService;
+        this.clock = clock;
     }
 
     // ---- Given: ticket set-up ----
@@ -125,8 +129,25 @@ public class TicketSteps {
 
     @Then("my active ticket list contains only the {string} ticket")
     public void myActiveTicketListContainsOnly(String key) {
-        List<Ticket> tickets = ticketService.activeTicketsForAgent(context.actingUser());
+        List<Ticket> tickets = ticketService.activeTicketsForAgent(context.actingUser(), null);
         assertThat(tickets).extracting(Ticket::getId).containsExactly(context.ticketId(key));
+    }
+
+    @Given("a Tier 1 ticket titled {string} created {int} minute(s) ago")
+    public void aTier1TicketCreatedMinutesAgo(String title, int minutes) {
+        Ticket ticket = ticketFactory.createAt(support.user("Alice"), title, Category.ACCOUNT,
+                "Acceptance test ticket", LocalDateTime.now(clock).minusMinutes(minutes));
+        save(title, ticket, null, TicketStatus.AWAITING_AGENT);
+    }
+
+    @When("I sort my active tickets by {string}")
+    public void iSortMyActiveTicketsBy(String sortKey) {
+        context.setTicketList(ticketService.activeTicketsForAgent(context.actingUser(), sortKey));
+    }
+
+    @Then("my active tickets are in the order {string}, {string}")
+    public void myActiveTicketsAreInTheOrder(String first, String second) {
+        assertThat(context.ticketList()).extracting(Ticket::getTitle).containsExactly(first, second);
     }
 
     @When("I change the category of the ticket to {string}")
@@ -140,9 +161,10 @@ public class TicketSteps {
         context.setTicketList(ticketService.allTicketsForManager(support.user("Maria"), sortKey));
     }
 
-    @Then("the list contains only the {string} ticket")
-    public void theListContainsOnlyThe(String key) {
-        assertThat(context.ticketList()).extracting(Ticket::getId).containsExactly(context.ticketId(key));
+    @Then("the list contains the {string} and {string} tickets")
+    public void theListContainsTheTickets(String firstKey, String secondKey) {
+        assertThat(context.ticketList()).extracting(Ticket::getId)
+                .containsExactlyInAnyOrder(context.ticketId(firstKey), context.ticketId(secondKey));
     }
 
     // ---- UC-5 ----

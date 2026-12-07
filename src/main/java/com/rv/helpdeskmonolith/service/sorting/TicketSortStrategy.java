@@ -17,8 +17,8 @@ public interface TicketSortStrategy {
     /** Returns a new list in this strategy's order (some strategies also filter). */
     List<Ticket> apply(List<Ticket> tickets);
 
-    /** True if only managers may use this strategy. */
-    default boolean managerOnly() {
-        return false;
+    /** True if this strategy makes sense for the given list. By default it applies to every list. */
+    default boolean appliesTo(TicketListType list) {
+        return true;
     }
 }
