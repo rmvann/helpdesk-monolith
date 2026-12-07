@@ -14,7 +14,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
-import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -24,23 +23,23 @@ import java.util.Optional;
 @Transactional
 public class CommentService {
 
-    static final Duration UNDO_WINDOW = Duration.ofMinutes(1);
-
     private final TicketService ticketService;
     private final TicketRepository ticketRepository;
     private final CommentRepository commentRepository;
     private final CommandHistory commandHistory;
     private final List<CommentObserver> observers;
+    private final TicketAccessPolicy accessPolicy;
     private final Clock clock;
 
     public CommentService(TicketService ticketService, TicketRepository ticketRepository,
                           CommentRepository commentRepository, CommandHistory commandHistory,
-                          List<CommentObserver> observers, Clock clock) {
+                          List<CommentObserver> observers, TicketAccessPolicy accessPolicy, Clock clock) {
         this.ticketService = ticketService;
         this.ticketRepository = ticketRepository;
         this.commentRepository = commentRepository;
         this.commandHistory = commandHistory;
         this.observers = List.copyOf(observers);
+        this.accessPolicy = accessPolicy;
         this.clock = clock;
     }
 
@@ -59,7 +58,7 @@ public class CommentService {
         }
         Ticket ticket = ticketService.getTicketForUser(ticketId, author);
         if (author.isAgent()) {
-            ticketService.checkAgentCanWorkOn(ticket, author);
+            accessPolicy.requireWorkable(author, ticket);
         }
 
         CommentCommand command = new AddCommentCommand(author, text.trim(), LocalDateTime.now(clock));
@@ -80,9 +79,7 @@ public class CommentService {
 
     /** Removes the agent's last comment and restores the ticket's previous status and agent. */
     public Ticket undoLastComment(Long ticketId, User agent) {
-        if (!agent.isAgent()) {
-            throw new BusinessRuleException("Only agents can undo comments.");
-        }
+        accessPolicy.requireAgent(agent, "Only agents can undo comments.");
         Ticket ticket = ticketService.getTicketForUser(ticketId, agent);
         CommentCommand command = findUndoableCommand(ticket, agent)
                 .orElseThrow(() -> new BusinessRuleException("Undo is no longer available."));
@@ -93,21 +90,10 @@ public class CommentService {
         return ticketRepository.save(ticket);
     }
 
-    /**
-     * The newest command on the ticket, if it is this agent's comment, it is still the latest comment
-     * (no one has replied since), it is under 1 minute old and the ticket is open.
-     */
+    /** The newest command on the ticket, if the access policy says this user may still undo it. */
     private Optional<CommentCommand> findUndoableCommand(Ticket ticket, User user) {
-        if (!user.isAgent() || !ticket.isOpen()) {
-            return Optional.empty();
-        }
-        Optional<Comment> latest = commentRepository.findFirstByTicketOrderByCreatedAtDescIdDesc(ticket);
-        LocalDateTime now = LocalDateTime.now(clock);
+        Comment latest = commentRepository.findFirstByTicketOrderByCreatedAtDescIdDesc(ticket).orElse(null);
         return commandHistory.peek(ticket.getId())
-                .filter(command -> latest.isPresent()
-                        && command.comment().getId().equals(latest.get().getId()))
-                .filter(command -> command.comment().getAuthor().sameAs(user))
-                .filter(command -> Duration.between(command.comment().getCreatedAt(), now)
-                        .compareTo(UNDO_WINDOW) < 0);
+                .filter(command -> accessPolicy.canUndo(user, ticket, command.comment(), latest));
     }
 }

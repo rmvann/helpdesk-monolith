@@ -58,7 +58,7 @@ class TicketServiceTest {
         TicketSorter sorter = new TicketSorter(List.of(new OldestFirstSort(), new NewestFirstSort(),
                 new AwaitingAgentFirstSort()), "oldest");
         ticketService = new TicketService(ticketRepository, new TicketFactory(clock),
-                new EscalationChainConfig().escalationChain(), sorter);
+                new EscalationChainConfig().escalationChain(), sorter, new TicketAccessPolicy(clock));
         lenient().when(ticketRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
     }
 
@@ -100,28 +100,6 @@ class TicketServiceTest {
 
     @Nested
     class ViewTickets {
-
-        @Test
-        void eachRoleSeesOnlyTicketsAtTheirLevelAndDepartment() {
-            Ticket tier1 = TestData.ticket(alice, Category.BILLING);
-            Ticket tier2Billing = TestData.ticketAt(alice, Category.TECHNICAL, SupportLevel.TIER2, Department.BILLING);
-            Ticket manager = TestData.ticketAt(alice, Category.ACCOUNT, SupportLevel.MANAGER, Department.ACCOUNT);
-
-            assertThat(ticketService.canView(alice, tier1)).isTrue();
-            assertThat(ticketService.canView(bob, tier1)).isFalse();
-
-            assertThat(ticketService.canView(dan, tier1)).isTrue();
-            assertThat(ticketService.canView(dan, tier2Billing)).isFalse();
-
-            // department saved on the ticket counts, not the current category
-            assertThat(ticketService.canView(frank, tier2Billing)).isTrue();
-            assertThat(ticketService.canView(grace, tier2Billing)).isFalse();
-            assertThat(ticketService.canView(frank, tier1)).isFalse();
-
-            assertThat(ticketService.canView(maria, tier1)).isTrue();
-            assertThat(ticketService.canView(maria, tier2Billing)).isTrue();
-            assertThat(ticketService.canView(maria, manager)).isTrue();
-        }
 
         @Test
         void getTicketForUserReturnsVisibleTicket() {
@@ -310,29 +288,6 @@ class TicketServiceTest {
             assertThat(actions.canEscalate()).isFalse();
             assertThat(actions.canChangeCategory()).isFalse();
         }
-
-        @Test
-        void checkAgentCanWorkOnAcceptsOwnQueue() {
-            Ticket ticket = TestData.ticketAt(alice, Category.TECHNICAL, SupportLevel.TIER2, Department.BILLING);
-
-            ticketService.checkAgentCanWorkOn(ticket, frank); // no exception
-        }
-
-        @Test
-        void checkAgentCanWorkOnRejectsOtherQueuesAndOtherAgentsTickets() {
-            Ticket tier2 = TestData.ticketAt(alice, Category.TECHNICAL, SupportLevel.TIER2, Department.BILLING);
-            Ticket dansTicket = TestData.ticket(alice, Category.ACCOUNT);
-            dansTicket.assignTo(dan);
-
-            assertThatThrownBy(() -> ticketService.checkAgentCanWorkOn(tier2, grace))
-                    .isInstanceOf(BusinessRuleException.class);
-            assertThatThrownBy(() -> ticketService.checkAgentCanWorkOn(tier2, maria))
-                    .isInstanceOf(BusinessRuleException.class);
-            assertThatThrownBy(() -> ticketService.checkAgentCanWorkOn(dansTicket, eve))
-                    .isInstanceOf(BusinessRuleException.class);
-            assertThatThrownBy(() -> ticketService.checkAgentCanWorkOn(dansTicket, alice))
-                    .isInstanceOf(BusinessRuleException.class);
-        }
     }
 
     @Nested
@@ -402,7 +357,7 @@ class TicketServiceTest {
 
             assertThat(ticket.getCategory()).isEqualTo(Category.TECHNICAL);
             assertThat(ticket.getDepartment()).isEqualTo(Department.BILLING);
-            assertThat(ticketService.canView(frank, ticket)).isTrue();
+            assertThat(ticketService.getTicketForUser(ticket.getId(), frank)).isSameAs(ticket);
         }
 
         @Test

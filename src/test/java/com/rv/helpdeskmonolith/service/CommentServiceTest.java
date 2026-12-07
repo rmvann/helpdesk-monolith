@@ -29,7 +29,6 @@ import java.util.concurrent.atomic.AtomicLong;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -58,7 +57,7 @@ class CommentServiceTest {
     @BeforeEach
     void setUp() {
         commentService = new CommentService(ticketService, ticketRepository, commentRepository,
-                new CommandHistory(), List.of(observer), clock);
+                new CommandHistory(), List.of(observer), new TicketAccessPolicy(clock), clock);
         ticket = TestData.ticket(alice, Category.ACCOUNT);
         lenient().when(ticketService.getTicketForUser(ticket.getId(), dan)).thenReturn(ticket);
         lenient().when(ticketService.getTicketForUser(ticket.getId(), alice)).thenReturn(ticket);
@@ -79,7 +78,6 @@ class CommentServiceTest {
         assertThat(comment.getText()).isEqualTo("Try resetting");
         assertThat(ticket.getAssignedAgent()).isEqualTo(dan);
         assertThat(ticket.getStatus()).isEqualTo(TicketStatus.AWAITING_CUSTOMER);
-        verify(ticketService).checkAgentCanWorkOn(ticket, dan);
         verify(ticketRepository).save(ticket);
         verify(observer).onCommentAdded(comment);
     }
@@ -91,7 +89,7 @@ class CommentServiceTest {
         commentService.addComment(ticket.getId(), alice, "That didn't work");
 
         assertThat(ticket.getStatus()).isEqualTo(TicketStatus.AWAITING_AGENT);
-        verify(ticketService, never()).checkAgentCanWorkOn(any(), any());
+        verify(observer).onCommentAdded(any());
     }
 
     @Test
@@ -104,11 +102,10 @@ class CommentServiceTest {
 
     @Test
     void commentOutsideAgentQueueIsRejected() {
-        doThrow(new BusinessRuleException("This ticket is not in your queue."))
-                .when(ticketService).checkAgentCanWorkOn(ticket, dan);
+        ticket.assignTo(TestData.tier1("Eve"));
 
         assertThatThrownBy(() -> commentService.addComment(ticket.getId(), dan, "Hi"))
-                .isInstanceOf(BusinessRuleException.class);
+                .isInstanceOf(BusinessRuleException.class).hasMessage("This ticket is not in your queue.");
         verify(commentRepository, never()).save(any());
     }
 
@@ -157,7 +154,7 @@ class CommentServiceTest {
 
         assertThat(commentService.canUndo(ticket, dan)).isFalse();
         assertThatThrownBy(() -> commentService.undoLastComment(ticket.getId(), dan))
-                .isInstanceOf(BusinessRuleException.class);
+                .isInstanceOf(BusinessRuleException.class).hasMessage("Undo is no longer available.");
         verify(commentRepository, never()).deleteById(any());
     }
 
@@ -177,7 +174,7 @@ class CommentServiceTest {
 
         assertThat(commentService.canUndo(ticket, alice)).isFalse();
         assertThatThrownBy(() -> commentService.undoLastComment(ticket.getId(), alice))
-                .isInstanceOf(BusinessRuleException.class);
+                .isInstanceOf(BusinessRuleException.class).hasMessage("Only agents can undo comments.");
     }
 
     @Test
