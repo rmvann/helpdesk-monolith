@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<head th:replace="~{fragments/layout :: head('Choose a user')}"></head>
+<body>
+<header th:replace="~{fragments/layout :: header}"></header>
+<main>
+    <div th:replace="~{fragments/layout :: flash}"></div>
+    <h1>Who are you acting as?</h1>
+    <p class="muted">There is no login. Pick a sample user to see the help desk from their point of view.
+        You can switch at any time from the dropdown at the top.</p>
+    <ul class="user-cards">
+        <li th:each="u : ${users}">
+            <form method="post" th:action="@{/acting-user}">
+                <input type="hidden" name="userId" th:value="${u.id}">
+                <button type="submit">
+                    <strong th:text="${u.name}">Name</strong>
+                    <span th:text="${u.role.label} + (${u.department} != null ? ' · ' + ${u.department.label} : '')">Role</span>
+                </button>
+            </form>
+        </li>
+    </ul>
+</main>
+</body>
+</html>

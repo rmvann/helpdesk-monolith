@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<head th:replace="~{fragments/layout :: head('Ticket #' + ${ticket.id})}"></head>
+<body>
+<header th:replace="~{fragments/layout :: header}"></header>
+<main>
+    <div th:replace="~{fragments/layout :: flash}"></div>
+    <p><a th:href="@{/}">&larr; Back to tickets</a></p>
+
+    <article class="ticket">
+        <h1><span class="muted" th:text="'#' + ${ticket.id}">#1</span> <span th:text="${ticket.title}">Title</span></h1>
+        <dl class="facts">
+            <dt>Status</dt>
+            <dd><span id="ticket-status" class="status" th:classappend="${ticket.status.name()}"
+                      th:text="${ticket.status.label}">Status</span></dd>
+            <dt>Category</dt><dd th:text="${ticket.category.label}">Category</dd>
+            <dt>Level</dt>
+            <dd th:text="${ticket.level.label} + (${ticket.department} != null ? ' · ' + ${ticket.department.label} : '')">Level</dd>
+            <dt>Customer</dt><dd th:text="${ticket.customer.name}">Customer</dd>
+            <dt>Agent</dt><dd th:text="${ticket.assignedAgent} != null ? ${ticket.assignedAgent.name} : 'Unassigned'">Agent</dd>
+            <dt>Created</dt><dd th:text="${#temporals.format(ticket.createdAt, 'yyyy-MM-dd HH:mm')}">Created</dd>
+        </dl>
+        <p class="description" th:text="${ticket.description}">Description</p>
+
+        <div class="actions">
+            <form method="post" th:if="${actions.canUnassign}" th:action="@{/tickets/{id}/unassign(id=${ticket.id})}">
+                <button type="submit">Unassign me</button>
+            </form>
+            <form method="post" th:if="${actions.canEscalate}" th:action="@{/tickets/{id}/escalate(id=${ticket.id})}">
+                <button type="submit">Escalate</button>
+            </form>
+            <form method="post" th:if="${actions.canClose}" th:action="@{/tickets/{id}/close(id=${ticket.id})}">
+                <button type="submit" class="danger">Close ticket</button>
+            </form>
+            <form method="post" th:if="${actions.canCancel}" th:action="@{/tickets/{id}/cancel(id=${ticket.id})}"
+                  onsubmit="return confirm('Cancel this ticket? This cannot be undone.');">
+                <button type="submit" class="danger">Cancel ticket</button>
+            </form>
+            <form method="post" th:if="${actions.canChangeCategory}" class="inline"
+                  th:action="@{/tickets/{id}/category(id=${ticket.id})}">
+                <label for="category">Category</label>
+                <select id="category" name="category">
+                    <option th:each="c : ${categories}" th:value="${c}" th:text="${c.label}"
+                            th:selected="${c == ticket.category}">Category</option>
+                </select>
+                <button type="submit">Change</button>
+            </form>
+        </div>
+    </article>
+
+    <section class="comments">
+        <h2>Comments</h2>
+        <p th:if="${#lists.isEmpty(comments)}" class="muted">No comments yet.</p>
+        <ol th:unless="${#lists.isEmpty(comments)}">
+            <li th:each="c : ${comments}" th:classappend="${c.author.agent} ? 'agent' : 'customer'">
+                <div class="meta">
+                    <strong th:text="${c.author.name}">Author</strong>
+                    <span class="muted" th:text="${c.author.role.label}">Role</span>
+                    <span class="muted" th:text="${#temporals.format(c.createdAt, 'MMM d, HH:mm:ss')}">time</span>
+                </div>
+                <p th:text="${c.text}">Comment</p>
+            </li>
+        </ol>
+
+        <form method="post" th:if="${canUndo}" th:action="@{/tickets/{id}/comments/undo(id=${ticket.id})}">
+            <button type="submit">Undo my last comment</button>
+            <small class="muted">Available for 1 minute after posting.</small>
+        </form>
+
+        <form method="post" th:if="${actions.canComment}" th:action="@{/tickets/{id}/comments(id=${ticket.id})}"
+              class="stacked">
+            <label for="text">Add a comment</label>
+            <textarea id="text" name="text" rows="4" maxlength="2000"></textarea>
+            <div class="actions"><button type="submit" class="primary">Post comment</button></div>
+        </form>
+        <p th:if="${!ticket.open}" class="muted">This ticket is closed.</p>
+    </section>
+</main>
+</body>
+</html>

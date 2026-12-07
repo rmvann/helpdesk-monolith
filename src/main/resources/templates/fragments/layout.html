@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<head th:fragment="head(title)">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="${title} + ' · Help Desk'">Help Desk</title>
+    <link rel="stylesheet" th:href="@{/css/app.css}">
+</head>
+<body>
+
+<header th:fragment="header" class="topbar">
+    <a th:href="@{/}" class="brand">Help Desk</a>
+
+    <form method="post" th:action="@{/acting-user}" class="user-switch">
+        <label for="userId">Acting as</label>
+        <select id="userId" name="userId" onchange="this.form.submit()">
+            <option value="" disabled th:selected="${currentUser == null}">Choose a user…</option>
+            <option th:each="u : ${users}" th:value="${u.id}" th:text="${u.displayName}"
+                    th:selected="${currentUser != null and currentUser.id == u.id}">User</option>
+        </select>
+        <noscript><button type="submit">Switch</button></noscript>
+    </form>
+
+    <details class="bell" th:if="${currentUser != null}">
+        <summary aria-label="Notifications">
+            <span aria-hidden="true">&#128276;</span>
+            <span class="badge" id="unread-count" th:text="${unreadCount}"
+                  th:classappend="${unreadCount == 0} ? 'zero'">0</span>
+        </summary>
+        <div class="popup">
+            <p th:if="${#lists.isEmpty(notifications)}" class="muted">No notifications.</p>
+            <ul th:unless="${#lists.isEmpty(notifications)}">
+                <li th:each="n : ${notifications}" th:classappend="${n.read} ? 'read' : 'unread'">
+                    <form method="post" th:action="@{/notifications/{id}/open(id=${n.id})}">
+                        <button type="submit" class="notification">
+                            <span th:text="${n.message}">Message</span>
+                            <small th:text="${#temporals.format(n.createdAt, 'MMM d, HH:mm')}">time</small>
+                        </button>
+                    </form>
+                </li>
+            </ul>
+        </div>
+    </details>
+</header>
+
+<div th:fragment="flash">
+    <p class="flash success" th:if="${success}" th:text="${success}">Done</p>
+    <p class="flash error" th:if="${error}" th:text="${error}">Error</p>
+</div>
+
+<div th:fragment="ticketTable(tickets, emptyMessage)">
+    <p th:if="${#lists.isEmpty(tickets)}" class="muted empty" th:text="${emptyMessage}">No tickets.</p>
+    <table th:unless="${#lists.isEmpty(tickets)}" class="tickets">
+        <thead>
+        <tr>
+            <th>#</th><th>Title</th><th>Category</th><th>Status</th><th>Level</th>
+            <th>Customer</th><th>Agent</th><th>Created</th>
+        </tr>
+        </thead>
+        <tbody>
+        <tr th:each="t : ${tickets}">
+            <td th:text="${t.id}">1</td>
+            <td><a th:href="@{/tickets/{id}(id=${t.id})}" th:text="${t.title}">Title</a></td>
+            <td th:text="${t.category.label}">Category</td>
+            <td><span class="status" th:classappend="${t.status.name()}" th:text="${t.status.label}">Status</span></td>
+            <td th:text="${t.level.label} + (${t.department} != null ? ' · ' + ${t.department.label} : '')">Level</td>
+            <td th:text="${t.customer.name}">Customer</td>
+            <td th:text="${t.assignedAgent} != null ? ${t.assignedAgent.name} : '—'">Agent</td>
+            <td th:text="${#temporals.format(t.createdAt, 'MMM d, HH:mm')}">Created</td>
+        </tr>
+        </tbody>
+    </table>
+</div>
+
+</body>
+</html>

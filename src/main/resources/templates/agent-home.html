@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<head th:replace="~{fragments/layout :: head('Tickets')}"></head>
+<body>
+<header th:replace="~{fragments/layout :: header}"></header>
+<main>
+    <div th:replace="~{fragments/layout :: flash}"></div>
+
+    <section id="active-tickets">
+        <h2>Active tickets
+            <small class="muted" th:text="${currentUser.role.supportLevel.label}
+                + (${currentUser.department} != null ? ' · ' + ${currentUser.department.label} : '')">level</small>
+        </h2>
+        <p class="muted">Unassigned tickets in your queue. Comment on one to claim it.</p>
+        <div th:replace="~{fragments/layout :: ticketTable(${activeTickets}, 'No tickets are waiting in your queue.')}"></div>
+    </section>
+
+    <section id="my-tickets">
+        <div class="title-row">
+            <h2>My tickets</h2>
+            <form method="get" th:action="@{/}" class="sort">
+                <label for="sort">Sort</label>
+                <select id="sort" name="sort" onchange="this.form.submit()">
+                    <option th:each="s : ${sortOptions}" th:value="${s.key()}" th:text="${s.label()}"
+                            th:selected="${s.key() == selectedSort}">Sort</option>
+                </select>
+                <input type="hidden" name="allSort" th:if="${selectedAllSort}" th:value="${selectedAllSort}">
+                <noscript><button type="submit">Apply</button></noscript>
+            </form>
+        </div>
+        <div th:replace="~{fragments/layout :: ticketTable(${myTickets}, 'You have no assigned tickets.')}"></div>
+    </section>
+
+    <section id="all-tickets" th:if="${currentUser.manager}">
+        <div class="title-row">
+            <h2>All tickets</h2>
+            <form method="get" th:action="@{/}" class="sort">
+                <label for="allSort">Show</label>
+                <select id="allSort" name="allSort" onchange="this.form.submit()">
+                    <option th:each="s : ${sortOptions}" th:value="${s.key()}" th:text="${s.label()}"
+                            th:selected="${s.key() == selectedAllSort}">Sort</option>
+                </select>
+                <input type="hidden" name="sort" th:value="${selectedSort}">
+                <noscript><button type="submit">Apply</button></noscript>
+            </form>
+        </div>
+        <div th:replace="~{fragments/layout :: ticketTable(${allTickets}, 'No tickets match.')}"></div>
+    </section>
+</main>
+</body>
+</html>

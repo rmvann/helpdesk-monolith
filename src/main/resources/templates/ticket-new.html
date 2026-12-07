@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<head th:replace="~{fragments/layout :: head('New ticket')}"></head>
+<body>
+<header th:replace="~{fragments/layout :: header}"></header>
+<main>
+    <div th:replace="~{fragments/layout :: flash}"></div>
+    <h1>New ticket</h1>
+    <form method="post" th:action="@{/tickets}" th:object="${form}" class="stacked">
+        <label for="title">Title</label>
+        <input id="title" type="text" th:field="*{title}" maxlength="200">
+        <p class="field-error" th:if="${#fields.hasErrors('title')}" th:errors="*{title}">error</p>
+
+        <label for="category">Category</label>
+        <select id="category" th:field="*{category}">
+            <option value="">Choose a category…</option>
+            <option th:each="c : ${categories}" th:value="${c}" th:text="${c.label}">Category</option>
+        </select>
+        <p class="field-error" th:if="${#fields.hasErrors('category')}" th:errors="*{category}">error</p>
+
+        <label for="description">Description</label>
+        <textarea id="description" rows="6" th:field="*{description}" maxlength="2000"></textarea>
+        <p class="field-error" th:if="${#fields.hasErrors('description')}" th:errors="*{description}">error</p>
+
+        <div class="actions">
+            <button type="submit" class="primary">Create ticket</button>
+            <a th:href="@{/}">Back</a>
+        </div>
+    </form>
+</main>
+</body>
+</html>
