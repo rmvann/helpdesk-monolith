@@ -85,6 +85,7 @@
     </dependencies>
 
     <build>
+        <finalName>helpdesk-monolith</finalName>
         <plugins>
             <plugin>
                 <groupId>org.springframework.boot</groupId>

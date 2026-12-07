@@ -1,0 +1,68 @@
+@startuml use-case-diagram
+title Help Desk Ticketing System — Use Case Diagram
+
+left to right direction
+skinparam packageStyle rectangle
+skinparam actorStyle awesome
+
+' ---------- Actors ----------
+actor "User" as User
+actor "Customer" as Customer
+actor "Agent" as Agent
+actor "Tier 1 Agent" as Tier1
+actor "Tier 2 Specialist" as Tier2
+actor "Manager" as Manager
+
+' Generalization: Customer and Agent are both users;
+' the three support roles are all agents.
+User <|-- Customer
+User <|-- Agent
+Agent <|-- Tier1
+Agent <|-- Tier2
+Agent <|-- Manager
+
+rectangle "Help Desk Ticketing System" {
+  usecase "UC-1 Select Acting User" as UC1
+  usecase "UC-2 Create a Ticket" as UC2
+  usecase "UC-3 View Tickets" as UC3
+  usecase "UC-4 Comment on a Ticket" as UC4
+  usecase "UC-5 Unassign From a Ticket" as UC5
+  usecase "UC-6 Escalate a Ticket" as UC6
+  usecase "UC-7 Close a Ticket" as UC7
+  usecase "UC-8 Cancel a Ticket" as UC8
+  usecase "UC-9 Undo a Comment" as UC9
+  usecase "UC-10 View Notifications" as UC10
+
+  usecase "Change Category" as ChangeCategory
+  usecase "Claim Ticket" as Claim
+  usecase "Send Notification" as Notify
+}
+
+' ---------- Any user ----------
+User --> UC1
+User --> UC3
+User --> UC4
+User --> UC10
+
+' ---------- Customer only ----------
+Customer --> UC2
+Customer --> UC8
+
+' ---------- Any agent ----------
+Agent --> UC5
+Agent --> UC7
+Agent --> UC9
+
+' ---------- Tier 1 and Tier 2 only (Manager cannot escalate) ----------
+Tier1 --> UC6
+Tier2 --> UC6
+
+' ---------- Include / extend ----------
+' A comment always triggers a notification.
+UC4 ..> Notify : <<include>>
+' The first agent comment on an unassigned ticket claims it.
+Claim ..> UC4 : <<extend>>
+' Changing the category is an optional step before escalating.
+ChangeCategory ..> UC6 : <<extend>>
+
+@enduml

@@ -20,6 +20,7 @@
 | FR-15 | The system will notify an agent when one of their assigned tickets has been commented on by a customer. |
 | FR-16 | The system shall allow sorting of an agent's assigned ticket list based on a configurable sorting rule. |
 | FR-17 | The system shall allow an agent to undo their most recent comment on a ticket within 1 minute of submission. |
+| FR-18 | The system shall show a bell icon with an unread notification count, and a popup listing a user's notifications. |
 
 
 ## Non-Functional Requirements
